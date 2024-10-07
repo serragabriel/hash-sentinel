@@ -1,8 +1,6 @@
 """Hash Sentinel - File integrity monitoring using cryptographic hashes."""
 
-from .core import HashSentinel
-from .monitor import FileMonitor
-from .hasher import FileHasher
+from .hasher import FileHasher, HashAlgorithm, quick_hash
 
 __version__ = "0.1.0"
-__all__ = ["HashSentinel", "FileMonitor", "FileHasher"]
+__all__ = ["FileHasher", "HashAlgorithm", "quick_hash"]
