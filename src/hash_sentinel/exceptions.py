@@ -1,66 +1,31 @@
-"""Custom exceptions for Hash Sentinel."""
+"""Custom exceptions for the hash_sentinel package."""
 
 
 class HashSentinelError(Exception):
-    """Base exception for all Hash Sentinel errors."""
+    """Base exception for all hash_sentinel errors."""
     pass
 
 
-class FileAccessError(HashSentinelError):
-    """Raised when a file cannot be accessed for hashing."""
-    
-    def __init__(self, filepath: str, reason: str = None):
-        self.filepath = filepath
-        self.reason = reason
-        message = f"Cannot access file: {filepath}"
-        if reason:
-            message += f" - {reason}"
-        super().__init__(message)
-
-
-class InvalidAlgorithmError(HashSentinelError):
-    """Raised when an unsupported hash algorithm is specified."""
-    
-    def __init__(self, algorithm: str, supported: list = None):
-        self.algorithm = algorithm
-        self.supported = supported or []
-        message = f"Unsupported hash algorithm: {algorithm}"
-        if supported:
-            message += f". Supported algorithms: {', '.join(supported)}"
-        super().__init__(message)
-
-
-class BaselineNotFoundError(HashSentinelError):
-    """Raised when a baseline snapshot cannot be found."""
-    
-    def __init__(self, baseline_path: str):
-        self.baseline_path = baseline_path
-        super().__init__(f"Baseline not found: {baseline_path}")
-
-
-class BaselineCorruptedError(HashSentinelError):
-    """Raised when a baseline snapshot is corrupted or invalid."""
-    
-    def __init__(self, baseline_path: str, reason: str = None):
-        self.baseline_path = baseline_path
-        self.reason = reason
-        message = f"Baseline corrupted: {baseline_path}"
-        if reason:
-            message += f" - {reason}"
-        super().__init__(message)
-
-
-class MonitoringError(HashSentinelError):
-    """Raised when filesystem monitoring encounters an error."""
+class HashingError(HashSentinelError):
+    """Raised when file hashing operations fail."""
     pass
 
 
-class AlertThresholdExceededError(HashSentinelError):
-    """Raised when alert thresholds are exceeded."""
-    
-    def __init__(self, threshold: int, actual: int):
-        self.threshold = threshold
-        self.actual = actual
-        super().__init__(
-            f"Alert threshold exceeded: {actual} changes detected (threshold: {threshold})"
-        )
+class MonitorError(HashSentinelError):
+    """Raised when filesystem monitoring operations fail."""
+    pass
+
+
+class SnapshotError(HashSentinelError):
+    """Raised when snapshot operations fail."""
+    pass
+
+
+class ConfigurationError(HashSentinelError):
+    """Raised when configuration is invalid."""
+    pass
+
+
+class AlertError(HashSentinelError):
+    """Raised when alert delivery fails."""
+    pass
