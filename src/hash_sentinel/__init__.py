@@ -1,50 +1,60 @@
-"""Hash Sentinel - File integrity monitoring library."""
+"""Hash Sentinel - File integrity monitoring using cryptographic hashes."""
 
-from .hasher import FileHasher, HashAlgorithm
-from .models import FileRecord, HashResult
+from .hasher import HashAlgorithm, compute_hash, compute_file_hash
+from .models import FileRecord, FileChange, ChangeType
+from .snapshot import Snapshot, SnapshotManager
+from .delta import DeltaCalculator, DeltaReport
+from .reporter import Reporter, ConsoleReporter, JSONReporter, HTMLReporter
+from .alerts import (
+    Alert,
+    AlertSeverity,
+    AlertThreshold,
+    AlertHandler,
+    AlertManager,
+    LoggingAlertHandler,
+    CallbackAlertHandler,
+    FileAlertHandler
+)
 from .exceptions import (
     HashSentinelError,
-    FileAccessError,
     HashingError,
     SnapshotError,
-    ConfigurationError,
-)
-from .snapshot import Snapshot, SnapshotManager
-from .delta import DeltaComparator, DeltaReport, FileChange, ChangeType
-from .reporter import (
-    BaseReporter,
-    TextReporter,
-    JSONReporter,
-    CSVReporter,
-    create_reporter,
+    MonitorError
 )
 
 __version__ = "0.1.0"
 __all__ = [
     # Hasher
-    "FileHasher",
     "HashAlgorithm",
+    "compute_hash",
+    "compute_file_hash",
     # Models
     "FileRecord",
-    "HashResult",
-    # Exceptions
-    "HashSentinelError",
-    "FileAccessError",
-    "HashingError",
-    "SnapshotError",
-    "ConfigurationError",
+    "FileChange",
+    "ChangeType",
     # Snapshot
     "Snapshot",
     "SnapshotManager",
     # Delta
-    "DeltaComparator",
+    "DeltaCalculator",
     "DeltaReport",
-    "FileChange",
-    "ChangeType",
     # Reporter
-    "BaseReporter",
-    "TextReporter",
+    "Reporter",
+    "ConsoleReporter",
     "JSONReporter",
-    "CSVReporter",
-    "create_reporter",
+    "HTMLReporter",
+    # Alerts
+    "Alert",
+    "AlertSeverity",
+    "AlertThreshold",
+    "AlertHandler",
+    "AlertManager",
+    "LoggingAlertHandler",
+    "CallbackAlertHandler",
+    "FileAlertHandler",
+    # Exceptions
+    "HashSentinelError",
+    "HashingError",
+    "SnapshotError",
+    "MonitorError",
 ]
