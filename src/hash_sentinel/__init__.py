@@ -1,58 +1,42 @@
-"""Hash Sentinel - File integrity monitoring using cryptographic hashes."""
+"""Hash Sentinel - File integrity monitoring library."""
 
-from .hasher import HashAlgorithm, compute_hash, compute_file_hash
-from .models import FileRecord, FileChange, ChangeType
-from .snapshot import Snapshot, SnapshotManager
-from .delta import DeltaCalculator, DeltaReport
-from .reporter import Reporter, ConsoleReporter, JSONReporter, HTMLReporter
-from .alerts import (
-    Alert,
-    AlertSeverity,
-    AlertThreshold,
-    AlertHandler,
-    AlertManager,
-    LoggingAlertHandler,
-    CallbackAlertHandler,
-    FileAlertHandler
-)
+from .hasher import FileHasher, HashAlgorithm
+from .core import HashSentinel
+from .models import FileRecord, Snapshot, DeltaType, DeltaEntry
+from .snapshot import SnapshotManager
+from .delta import DeltaComparer
+from .reporter import Reporter, ReportFormat
+from .alerts import Alert, AlertLevel, AlertManager
+from .watcher import FileWatcher
+from .config import Config, ConfigLoader, load_config, get_config
 from .exceptions import (
     HashSentinelError,
     HashingError,
     SnapshotError,
-    MonitorError
+    MonitorError,
 )
 
 __version__ = "0.1.0"
 __all__ = [
-    # Hasher
+    "FileHasher",
     "HashAlgorithm",
-    "compute_hash",
-    "compute_file_hash",
-    # Models
+    "HashSentinel",
     "FileRecord",
-    "FileChange",
-    "ChangeType",
-    # Snapshot
     "Snapshot",
+    "DeltaType",
+    "DeltaEntry",
     "SnapshotManager",
-    # Delta
-    "DeltaCalculator",
-    "DeltaReport",
-    # Reporter
+    "DeltaComparer",
     "Reporter",
-    "ConsoleReporter",
-    "JSONReporter",
-    "HTMLReporter",
-    # Alerts
+    "ReportFormat",
     "Alert",
-    "AlertSeverity",
-    "AlertThreshold",
-    "AlertHandler",
+    "AlertLevel",
     "AlertManager",
-    "LoggingAlertHandler",
-    "CallbackAlertHandler",
-    "FileAlertHandler",
-    # Exceptions
+    "FileWatcher",
+    "Config",
+    "ConfigLoader",
+    "load_config",
+    "get_config",
     "HashSentinelError",
     "HashingError",
     "SnapshotError",
