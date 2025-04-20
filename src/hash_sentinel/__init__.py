@@ -1,44 +1,60 @@
 """Hash Sentinel - File integrity monitoring library."""
 
-from .hasher import FileHasher, HashAlgorithm
 from .core import HashSentinel
-from .models import FileRecord, Snapshot, DeltaType, DeltaEntry
-from .snapshot import SnapshotManager
-from .delta import DeltaComparer
+from .hasher import FileHasher, HashAlgorithm
+from .monitor import IntegrityMonitor
+from .snapshot import Snapshot, SnapshotManager
+from .delta import DeltaCalculator, DeltaReport, ChangeType
 from .reporter import Reporter, ReportFormat
-from .alerts import Alert, AlertLevel, AlertManager
-from .watcher import FileWatcher
-from .config import Config, ConfigLoader, load_config, get_config
+from .alerts import Alert, AlertLevel, AlertManager, AlertHandler
+from .watcher import FileWatcher, WatcherCallback
+from .config import Config, load_config
+from .scheduler import IntegrityScheduler, ScheduledTask, ScheduleInterval
 from .exceptions import (
     HashSentinelError,
+    FileAccessError,
     HashingError,
     SnapshotError,
-    MonitorError,
+    ConfigurationError,
 )
 
 __version__ = "0.1.0"
 __all__ = [
+    # Core
+    "HashSentinel",
+    "IntegrityMonitor",
+    # Hashing
     "FileHasher",
     "HashAlgorithm",
-    "HashSentinel",
-    "FileRecord",
+    # Snapshots
     "Snapshot",
-    "DeltaType",
-    "DeltaEntry",
     "SnapshotManager",
-    "DeltaComparer",
+    # Delta
+    "DeltaCalculator",
+    "DeltaReport",
+    "ChangeType",
+    # Reporting
     "Reporter",
     "ReportFormat",
+    # Alerts
     "Alert",
     "AlertLevel",
     "AlertManager",
+    "AlertHandler",
+    # Watching
     "FileWatcher",
+    "WatcherCallback",
+    # Configuration
     "Config",
-    "ConfigLoader",
     "load_config",
-    "get_config",
+    # Scheduling
+    "IntegrityScheduler",
+    "ScheduledTask",
+    "ScheduleInterval",
+    # Exceptions
     "HashSentinelError",
+    "FileAccessError",
     "HashingError",
     "SnapshotError",
-    "MonitorError",
+    "ConfigurationError",
 ]
