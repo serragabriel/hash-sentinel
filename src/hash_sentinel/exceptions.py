@@ -1,23 +1,28 @@
-"""Custom exceptions for the hash_sentinel package."""
+"""Custom exceptions for hash-sentinel."""
 
 
 class HashSentinelError(Exception):
-    """Base exception for all hash_sentinel errors."""
+    """Base exception for all hash-sentinel errors."""
     pass
 
 
 class HashingError(HashSentinelError):
-    """Raised when file hashing operations fail."""
+    """Raised when file hashing fails."""
     pass
 
 
-class MonitorError(HashSentinelError):
-    """Raised when filesystem monitoring operations fail."""
+class FileAccessError(HashSentinelError):
+    """Raised when a file cannot be accessed due to permissions or missing file."""
     pass
 
 
 class SnapshotError(HashSentinelError):
     """Raised when snapshot operations fail."""
+    pass
+
+
+class DeltaError(HashSentinelError):
+    """Raised when delta comparison fails."""
     pass
 
 
@@ -27,5 +32,15 @@ class ConfigurationError(HashSentinelError):
 
 
 class AlertError(HashSentinelError):
-    """Raised when alert delivery fails."""
+    """Raised when alert dispatch fails."""
+    pass
+
+
+class MonitorError(HashSentinelError):
+    """Raised when monitoring operations fail."""
+    pass
+
+
+class WatcherError(HashSentinelError):
+    """Raised when file watcher encounters an error."""
     pass

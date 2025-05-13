@@ -1,255 +1,293 @@
-"""Baseline snapshot creation and management for file integrity monitoring."""
+"""Snapshot management for file integrity baselines."""
 
 import json
-import os
+import logging
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Set
 
-from .exceptions import SnapshotError, HashSentinelError
+from .exceptions import SnapshotError, FileAccessError
 from .hasher import FileHasher
-from .models import FileRecord, Snapshot, HashAlgorithm
+from .models import HashAlgorithm, FileHash, Snapshot
+
+
+logger = logging.getLogger(__name__)
 
 
 class SnapshotManager:
-    """Manages baseline snapshots for file integrity monitoring."""
+    """Creates and manages file integrity snapshots."""
     
     def __init__(self, hasher: Optional[FileHasher] = None):
-        """Initialize the snapshot manager.
+        """Initialize snapshot manager.
         
         Args:
-            hasher: FileHasher instance to use. Creates default if not provided.
+            hasher: FileHasher instance to use for hashing
         """
         self.hasher = hasher or FileHasher()
+        self._skipped_files: List[Dict] = []
+    
+    @property
+    def skipped_files(self) -> List[Dict]:
+        """Get list of files skipped during last snapshot operation."""
+        return self._skipped_files.copy()
     
     def create_snapshot(
         self,
         paths: List[Path],
         name: Optional[str] = None,
-        algorithms: Optional[List[HashAlgorithm]] = None,
         recursive: bool = True,
-        exclude_patterns: Optional[List[str]] = None
+        exclude_patterns: Optional[List[str]] = None,
+        fail_on_error: bool = False
     ) -> Snapshot:
-        """Create a new baseline snapshot of specified paths.
+        """Create a snapshot of files at given paths.
         
         Args:
-            paths: List of file or directory paths to include.
-            name: Optional name for the snapshot.
-            algorithms: Hash algorithms to use. Defaults to SHA-256.
-            recursive: Whether to recursively scan directories.
-            exclude_patterns: Glob patterns for files to exclude.
+            paths: List of files or directories to include
+            name: Optional snapshot name
+            recursive: Whether to recurse into directories
+            exclude_patterns: Glob patterns to exclude
+            fail_on_error: If True, raise on file access errors; if False, skip and log
             
         Returns:
-            Snapshot object containing all file records.
+            Snapshot containing file hashes
             
         Raises:
-            SnapshotError: If snapshot creation fails.
+            SnapshotError: If snapshot creation fails
+            FileAccessError: If fail_on_error is True and a file cannot be accessed
         """
-        if algorithms is None:
-            algorithms = [HashAlgorithm.SHA256]
+        self._skipped_files = []
+        exclude_patterns = exclude_patterns or []
+        file_hashes: Dict[str, FileHash] = {}
         
-        if exclude_patterns is None:
-            exclude_patterns = []
+        try:
+            all_files = self._collect_files(paths, recursive, exclude_patterns)
+            
+            for file_path in all_files:
+                try:
+                    file_hash = self.hasher.hash_file(file_path)
+                    file_hashes[str(file_path.absolute())] = file_hash
+                except FileAccessError as e:
+                    if fail_on_error:
+                        raise
+                    logger.warning(f"Skipping file due to access error: {e}")
+                    self._skipped_files.append({
+                        'path': str(file_path),
+                        'error': str(e),
+                        'error_type': 'access_error'
+                    })
+                except Exception as e:
+                    if fail_on_error:
+                        raise SnapshotError(f"Failed to hash {file_path}: {e}") from e
+                    logger.warning(f"Skipping file due to error: {file_path} - {e}")
+                    self._skipped_files.append({
+                        'path': str(file_path),
+                        'error': str(e),
+                        'error_type': 'hashing_error'
+                    })
+            
+            return Snapshot(
+                name=name or f"snapshot_{datetime.now().isoformat()}",
+                created_at=datetime.now(),
+                algorithm=self.hasher.algorithm,
+                files=file_hashes,
+                skipped_count=len(self._skipped_files)
+            )
+        except FileAccessError:
+            raise
+        except SnapshotError:
+            raise
+        except Exception as e:
+            raise SnapshotError(f"Failed to create snapshot: {e}") from e
+    
+    def _collect_files(
+        self,
+        paths: List[Path],
+        recursive: bool,
+        exclude_patterns: List[str]
+    ) -> Set[Path]:
+        """Collect all files from paths.
         
-        files: Dict[str, FileRecord] = {}
-        errors: List[str] = []
+        Args:
+            paths: Starting paths
+            recursive: Whether to recurse into directories
+            exclude_patterns: Patterns to exclude
+            
+        Returns:
+            Set of file paths
+        """
+        files = set()
         
         for path in paths:
-            path = Path(path).resolve()
+            path = Path(path)
             
             if not path.exists():
-                errors.append(f"Path does not exist: {path}")
+                logger.warning(f"Path does not exist, skipping: {path}")
+                self._skipped_files.append({
+                    'path': str(path),
+                    'error': 'Path does not exist',
+                    'error_type': 'not_found'
+                })
                 continue
             
             if path.is_file():
-                record = self._create_file_record(path, algorithms)
-                if record:
-                    files[str(path)] = record
+                if not self._is_excluded(path, exclude_patterns):
+                    files.add(path)
             elif path.is_dir():
-                dir_files = self._scan_directory(
-                    path, algorithms, recursive, exclude_patterns
-                )
-                files.update(dir_files)
+                try:
+                    dir_files = self._scan_directory(path, recursive, exclude_patterns)
+                    files.update(dir_files)
+                except PermissionError:
+                    logger.warning(f"Permission denied for directory: {path}")
+                    self._skipped_files.append({
+                        'path': str(path),
+                        'error': 'Permission denied',
+                        'error_type': 'access_error'
+                    })
         
-        snapshot = Snapshot(
-            name=name or f"snapshot_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
-            created_at=datetime.now(),
-            algorithms=algorithms,
-            files=files,
-            root_paths=[str(p) for p in paths],
-            errors=errors if errors else None
-        )
-        
-        return snapshot
+        return files
     
     def _scan_directory(
         self,
         directory: Path,
-        algorithms: List[HashAlgorithm],
         recursive: bool,
         exclude_patterns: List[str]
-    ) -> Dict[str, FileRecord]:
-        """Scan a directory and create file records.
+    ) -> Set[Path]:
+        """Scan directory for files.
         
         Args:
-            directory: Directory path to scan.
-            algorithms: Hash algorithms to use.
-            recursive: Whether to scan recursively.
-            exclude_patterns: Patterns to exclude.
+            directory: Directory to scan
+            recursive: Whether to recurse
+            exclude_patterns: Patterns to exclude
             
         Returns:
-            Dictionary mapping file paths to FileRecord objects.
+            Set of file paths
         """
-        files: Dict[str, FileRecord] = {}
+        files = set()
         
         try:
             if recursive:
-                file_iter = directory.rglob('*')
+                iterator = directory.rglob('*')
             else:
-                file_iter = directory.glob('*')
+                iterator = directory.glob('*')
             
-            for file_path in file_iter:
-                if not file_path.is_file():
-                    continue
-                
-                if self._should_exclude(file_path, exclude_patterns):
-                    continue
-                
-                record = self._create_file_record(file_path, algorithms)
-                if record:
-                    files[str(file_path)] = record
-                    
-        except PermissionError as e:
-            raise SnapshotError(f"Permission denied scanning {directory}: {e}")
-        except OSError as e:
-            raise SnapshotError(f"Error scanning {directory}: {e}")
+            for item in iterator:
+                try:
+                    if item.is_file() and not self._is_excluded(item, exclude_patterns):
+                        files.add(item)
+                except PermissionError:
+                    logger.warning(f"Permission denied: {item}")
+                    self._skipped_files.append({
+                        'path': str(item),
+                        'error': 'Permission denied',
+                        'error_type': 'access_error'
+                    })
+                except OSError as e:
+                    logger.warning(f"OS error accessing {item}: {e}")
+                    self._skipped_files.append({
+                        'path': str(item),
+                        'error': str(e),
+                        'error_type': 'os_error'
+                    })
+        except PermissionError:
+            raise
         
         return files
     
-    def _create_file_record(
-        self,
-        file_path: Path,
-        algorithms: List[HashAlgorithm]
-    ) -> Optional[FileRecord]:
-        """Create a FileRecord for a single file.
+    def _is_excluded(self, path: Path, patterns: List[str]) -> bool:
+        """Check if path matches any exclude pattern.
         
         Args:
-            file_path: Path to the file.
-            algorithms: Hash algorithms to compute.
+            path: Path to check
+            patterns: Glob patterns
             
         Returns:
-            FileRecord or None if file cannot be processed.
-        """
-        try:
-            stat = file_path.stat()
-            hashes = {}
-            
-            for algo in algorithms:
-                hash_value = self.hasher.hash_file(file_path, algo)
-                hashes[algo] = hash_value
-            
-            return FileRecord(
-                path=str(file_path),
-                size=stat.st_size,
-                modified_time=datetime.fromtimestamp(stat.st_mtime),
-                hashes=hashes,
-                permissions=oct(stat.st_mode)[-3:]
-            )
-        except (PermissionError, OSError):
-            return None
-    
-    def _should_exclude(self, file_path: Path, patterns: List[str]) -> bool:
-        """Check if a file should be excluded based on patterns.
-        
-        Args:
-            file_path: Path to check.
-            patterns: Glob patterns to match against.
-            
-        Returns:
-            True if file should be excluded.
+            True if path should be excluded
         """
         for pattern in patterns:
-            if file_path.match(pattern):
+            if path.match(pattern):
                 return True
         return False
     
     def save_snapshot(self, snapshot: Snapshot, output_path: Path) -> None:
-        """Save a snapshot to a JSON file.
+        """Save snapshot to file.
         
         Args:
-            snapshot: Snapshot to save.
-            output_path: Path to save the snapshot file.
+            snapshot: Snapshot to save
+            output_path: Path to save to
             
         Raises:
-            SnapshotError: If saving fails.
+            SnapshotError: If save fails
         """
         try:
+            output_path = Path(output_path)
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            
             data = {
                 'name': snapshot.name,
                 'created_at': snapshot.created_at.isoformat(),
-                'algorithms': [algo.value for algo in snapshot.algorithms],
-                'root_paths': snapshot.root_paths,
-                'errors': snapshot.errors,
+                'algorithm': snapshot.algorithm.value,
+                'skipped_count': getattr(snapshot, 'skipped_count', 0),
                 'files': {
                     path: {
-                        'path': record.path,
-                        'size': record.size,
-                        'modified_time': record.modified_time.isoformat(),
-                        'hashes': {algo.value: h for algo, h in record.hashes.items()},
-                        'permissions': record.permissions
+                        'hash_value': fh.hash_value,
+                        'size': fh.size,
+                        'modified_time': fh.modified_time
                     }
-                    for path, record in snapshot.files.items()
+                    for path, fh in snapshot.files.items()
                 }
             }
-            
-            output_path = Path(output_path)
-            output_path.parent.mkdir(parents=True, exist_ok=True)
             
             with open(output_path, 'w') as f:
                 json.dump(data, f, indent=2)
                 
-        except OSError as e:
-            raise SnapshotError(f"Failed to save snapshot: {e}")
+        except PermissionError as e:
+            raise SnapshotError(f"Permission denied writing to {output_path}") from e
+        except Exception as e:
+            raise SnapshotError(f"Failed to save snapshot: {e}") from e
     
     def load_snapshot(self, input_path: Path) -> Snapshot:
-        """Load a snapshot from a JSON file.
+        """Load snapshot from file.
         
         Args:
-            input_path: Path to the snapshot file.
+            input_path: Path to load from
             
         Returns:
-            Loaded Snapshot object.
+            Loaded snapshot
             
         Raises:
-            SnapshotError: If loading fails.
+            SnapshotError: If load fails
         """
         try:
+            input_path = Path(input_path)
+            
+            if not input_path.exists():
+                raise SnapshotError(f"Snapshot file not found: {input_path}")
+            
             with open(input_path, 'r') as f:
                 data = json.load(f)
             
             files = {}
-            for path, record_data in data['files'].items():
-                files[path] = FileRecord(
-                    path=record_data['path'],
-                    size=record_data['size'],
-                    modified_time=datetime.fromisoformat(record_data['modified_time']),
-                    hashes={
-                        HashAlgorithm(algo): h 
-                        for algo, h in record_data['hashes'].items()
-                    },
-                    permissions=record_data['permissions']
+            for path, file_data in data['files'].items():
+                files[path] = FileHash(
+                    path=Path(path),
+                    algorithm=HashAlgorithm(data['algorithm']),
+                    hash_value=file_data['hash_value'],
+                    size=file_data['size'],
+                    modified_time=file_data['modified_time']
                 )
             
             return Snapshot(
                 name=data['name'],
                 created_at=datetime.fromisoformat(data['created_at']),
-                algorithms=[HashAlgorithm(a) for a in data['algorithms']],
+                algorithm=HashAlgorithm(data['algorithm']),
                 files=files,
-                root_paths=data['root_paths'],
-                errors=data.get('errors')
+                skipped_count=data.get('skipped_count', 0)
             )
-            
-        except (json.JSONDecodeError, KeyError, ValueError) as e:
-            raise SnapshotError(f"Invalid snapshot file format: {e}")
-        except OSError as e:
-            raise SnapshotError(f"Failed to load snapshot: {e}")
+        except PermissionError as e:
+            raise SnapshotError(f"Permission denied reading {input_path}") from e
+        except json.JSONDecodeError as e:
+            raise SnapshotError(f"Invalid snapshot file format: {e}") from e
+        except SnapshotError:
+            raise
+        except Exception as e:
+            raise SnapshotError(f"Failed to load snapshot: {e}") from e

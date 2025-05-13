@@ -1,155 +1,156 @@
-"""Multi-algorithm hash computation for file fingerprinting."""
+"""File hashing utilities with multi-algorithm support."""
 
 import hashlib
 from pathlib import Path
-from typing import Dict, List, Optional, Union
-from enum import Enum
+from typing import BinaryIO
 
-
-class HashAlgorithm(Enum):
-    """Supported hash algorithms."""
-    MD5 = "md5"
-    SHA256 = "sha256"
-    SHA512 = "sha512"
+from .exceptions import HashingError, FileAccessError
+from .models import HashAlgorithm, FileHash
 
 
 class FileHasher:
-    """Compute cryptographic hashes for files using multiple algorithms."""
+    """Computes cryptographic hashes for files."""
     
-    DEFAULT_ALGORITHMS = [HashAlgorithm.SHA256]
-    CHUNK_SIZE = 8192  # 8KB chunks for memory-efficient reading
+    ALGORITHMS = {
+        HashAlgorithm.MD5: hashlib.md5,
+        HashAlgorithm.SHA256: hashlib.sha256,
+        HashAlgorithm.SHA512: hashlib.sha512,
+    }
     
-    def __init__(
-        self,
-        algorithms: Optional[List[HashAlgorithm]] = None,
-        chunk_size: int = CHUNK_SIZE
-    ):
-        """Initialize the FileHasher.
+    DEFAULT_BUFFER_SIZE = 65536  # 64KB
+    
+    def __init__(self, algorithm: HashAlgorithm = HashAlgorithm.SHA256, buffer_size: int = None):
+        """Initialize hasher with specified algorithm.
         
         Args:
-            algorithms: List of hash algorithms to use. Defaults to SHA-256.
-            chunk_size: Size of chunks to read from files.
+            algorithm: Hash algorithm to use
+            buffer_size: Size of read buffer in bytes
         """
-        self.algorithms = algorithms or self.DEFAULT_ALGORITHMS
-        self.chunk_size = chunk_size
+        self.algorithm = algorithm
+        self.buffer_size = buffer_size or self.DEFAULT_BUFFER_SIZE
+        
+        if algorithm not in self.ALGORITHMS:
+            raise HashingError(f"Unsupported algorithm: {algorithm}")
     
-    def _get_hashlib_function(self, algorithm: HashAlgorithm):
-        """Get the hashlib function for a given algorithm."""
-        mapping = {
-            HashAlgorithm.MD5: hashlib.md5,
-            HashAlgorithm.SHA256: hashlib.sha256,
-            HashAlgorithm.SHA512: hashlib.sha512,
-        }
-        return mapping[algorithm]
-    
-    def compute_hash(
-        self,
-        file_path: Union[str, Path],
-        algorithm: HashAlgorithm
-    ) -> str:
-        """Compute a single hash for a file.
+    def hash_file(self, file_path: Path) -> FileHash:
+        """Compute hash of a file.
         
         Args:
-            file_path: Path to the file to hash.
-            algorithm: Hash algorithm to use.
+            file_path: Path to the file to hash
             
         Returns:
-            Hexadecimal hash digest string.
+            FileHash object containing file metadata and hash
             
         Raises:
-            FileNotFoundError: If the file doesn't exist.
-            PermissionError: If the file can't be read.
+            FileAccessError: If file cannot be read due to permissions or missing file
+            HashingError: If hashing fails for other reasons
         """
-        file_path = Path(file_path)
+        path = Path(file_path)
         
-        if not file_path.exists():
-            raise FileNotFoundError(f"File not found: {file_path}")
+        if not path.exists():
+            raise FileAccessError(f"File not found: {path}")
         
-        if not file_path.is_file():
-            raise ValueError(f"Path is not a file: {file_path}")
+        if not path.is_file():
+            raise FileAccessError(f"Not a regular file: {path}")
         
-        hash_func = self._get_hashlib_function(algorithm)()
-        
-        with open(file_path, "rb") as f:
-            while chunk := f.read(self.chunk_size):
-                hash_func.update(chunk)
-        
-        return hash_func.hexdigest()
+        try:
+            # Check read permission before attempting to hash
+            if not self._can_read(path):
+                raise FileAccessError(f"Permission denied: {path}")
+            
+            stat_info = path.stat()
+            hash_value = self._compute_hash(path)
+            
+            return FileHash(
+                path=path,
+                algorithm=self.algorithm,
+                hash_value=hash_value,
+                size=stat_info.st_size,
+                modified_time=stat_info.st_mtime
+            )
+        except PermissionError as e:
+            raise FileAccessError(f"Permission denied: {path}") from e
+        except OSError as e:
+            raise FileAccessError(f"Cannot access file {path}: {e}") from e
+        except Exception as e:
+            if isinstance(e, FileAccessError):
+                raise
+            raise HashingError(f"Failed to hash {path}: {e}") from e
     
-    def compute_hashes(
-        self,
-        file_path: Union[str, Path],
-        algorithms: Optional[List[HashAlgorithm]] = None
-    ) -> Dict[str, str]:
-        """Compute multiple hashes for a file.
+    def _can_read(self, path: Path) -> bool:
+        """Check if file is readable.
         
         Args:
-            file_path: Path to the file to hash.
-            algorithms: List of algorithms to use. Defaults to instance algorithms.
+            path: Path to check
             
         Returns:
-            Dictionary mapping algorithm names to hash digests.
+            True if file can be read, False otherwise
         """
-        file_path = Path(file_path)
-        algorithms = algorithms or self.algorithms
-        
-        if not file_path.exists():
-            raise FileNotFoundError(f"File not found: {file_path}")
-        
-        if not file_path.is_file():
-            raise ValueError(f"Path is not a file: {file_path}")
-        
-        # Create hash objects for all algorithms
-        hashers = {
-            algo: self._get_hashlib_function(algo)()
-            for algo in algorithms
-        }
-        
-        # Read file once and update all hashers
-        with open(file_path, "rb") as f:
-            while chunk := f.read(self.chunk_size):
-                for hasher in hashers.values():
-                    hasher.update(chunk)
-        
-        return {
-            algo.value: hasher.hexdigest()
-            for algo, hasher in hashers.items()
-        }
+        try:
+            with open(path, 'rb'):
+                return True
+        except (PermissionError, OSError):
+            return False
     
-    def compute_string_hash(
-        self,
-        data: Union[str, bytes],
-        algorithm: HashAlgorithm = HashAlgorithm.SHA256
-    ) -> str:
-        """Compute hash of a string or bytes object.
+    def _compute_hash(self, path: Path) -> str:
+        """Compute hash value for file.
         
         Args:
-            data: String or bytes to hash.
-            algorithm: Hash algorithm to use.
+            path: Path to file
             
         Returns:
-            Hexadecimal hash digest string.
+            Hexadecimal hash string
         """
-        if isinstance(data, str):
-            data = data.encode("utf-8")
+        hasher = self.ALGORITHMS[self.algorithm]()
         
-        hash_func = self._get_hashlib_function(algorithm)()
-        hash_func.update(data)
-        return hash_func.hexdigest()
-
-
-def quick_hash(
-    file_path: Union[str, Path],
-    algorithm: HashAlgorithm = HashAlgorithm.SHA256
-) -> str:
-    """Convenience function for quick single-file hashing.
+        with open(path, 'rb') as f:
+            self._hash_stream(f, hasher)
+        
+        return hasher.hexdigest()
     
-    Args:
-        file_path: Path to the file to hash.
-        algorithm: Hash algorithm to use. Defaults to SHA-256.
+    def _hash_stream(self, stream: BinaryIO, hasher) -> None:
+        """Update hasher with data from stream.
         
-    Returns:
-        Hexadecimal hash digest string.
-    """
-    hasher = FileHasher()
-    return hasher.compute_hash(file_path, algorithm)
+        Args:
+            stream: Binary stream to read from
+            hasher: Hashlib hasher instance
+        """
+        while True:
+            data = stream.read(self.buffer_size)
+            if not data:
+                break
+            hasher.update(data)
+    
+    def hash_bytes(self, data: bytes) -> str:
+        """Compute hash of raw bytes.
+        
+        Args:
+            data: Bytes to hash
+            
+        Returns:
+            Hexadecimal hash string
+        """
+        hasher = self.ALGORITHMS[self.algorithm]()
+        hasher.update(data)
+        return hasher.hexdigest()
+    
+    def verify_file(self, file_path: Path, expected_hash: str) -> bool:
+        """Verify file matches expected hash.
+        
+        Args:
+            file_path: Path to file to verify
+            expected_hash: Expected hash value
+            
+        Returns:
+            True if hashes match, False otherwise
+            
+        Raises:
+            FileAccessError: If file cannot be read
+        """
+        try:
+            file_hash = self.hash_file(file_path)
+            return file_hash.hash_value.lower() == expected_hash.lower()
+        except FileAccessError:
+            raise
+        except HashingError:
+            return False
