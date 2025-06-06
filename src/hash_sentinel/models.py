@@ -1,9 +1,10 @@
-"""Data models for hash_sentinel."""
+"""Data models for hash-sentinel."""
 
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Dict, List, Optional
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 
 class HashAlgorithm(Enum):
@@ -11,97 +12,160 @@ class HashAlgorithm(Enum):
     MD5 = "md5"
     SHA256 = "sha256"
     SHA512 = "sha512"
+    
+    @classmethod
+    def from_string(cls, value: str) -> "HashAlgorithm":
+        """Create HashAlgorithm from string."""
+        value = value.lower().replace("-", "")
+        for algo in cls:
+            if algo.value == value:
+                return algo
+        raise ValueError(f"Unknown hash algorithm: {value}")
 
 
 class ChangeType(Enum):
-    """Types of file changes detected."""
+    """Types of file changes."""
     ADDED = "added"
     MODIFIED = "modified"
     DELETED = "deleted"
-    PERMISSION_CHANGED = "permission_changed"
+    UNCHANGED = "unchanged"
+
+
+class VerificationStatus(Enum):
+    """Status of file verification."""
+    VALID = "valid"
+    MODIFIED = "modified"
+    MISSING = "missing"
+    ERROR = "error"
+
+
+class AlertLevel(Enum):
+    """Alert severity levels."""
+    INFO = "info"
+    WARNING = "warning"
+    CRITICAL = "critical"
 
 
 @dataclass
 class FileRecord:
-    """Represents a file's integrity information."""
-    path: str
+    """Record of a file's hash and metadata."""
+    path: Path
+    hash_value: str
+    algorithm: HashAlgorithm
     size: int
     modified_time: datetime
-    hashes: Dict[HashAlgorithm, str]
-    permissions: str = "644"
-
-
-@dataclass
-class Snapshot:
-    """Represents a baseline snapshot of files."""
-    name: str
-    created_at: datetime
-    algorithms: List[HashAlgorithm]
-    files: Dict[str, FileRecord]
-    root_paths: List[str]
-    errors: Optional[List[str]] = None
+    permissions: Optional[int] = None
+    metadata: Dict[str, Any] = field(default_factory=dict)
     
-    @property
-    def file_count(self) -> int:
-        """Return the number of files in the snapshot."""
-        return len(self.files)
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary."""
+        return {
+            "path": str(self.path),
+            "hash_value": self.hash_value,
+            "algorithm": self.algorithm.value,
+            "size": self.size,
+            "modified_time": self.modified_time.isoformat(),
+            "permissions": self.permissions,
+            "metadata": self.metadata
+        }
     
-    @property
-    def total_size(self) -> int:
-        """Return the total size of all files in bytes."""
-        return sum(record.size for record in self.files.values())
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "FileRecord":
+        """Create from dictionary."""
+        return cls(
+            path=Path(data["path"]),
+            hash_value=data["hash_value"],
+            algorithm=HashAlgorithm(data["algorithm"]),
+            size=data["size"],
+            modified_time=datetime.fromisoformat(data["modified_time"]),
+            permissions=data.get("permissions"),
+            metadata=data.get("metadata", {})
+        )
 
 
 @dataclass
 class FileChange:
-    """Represents a detected change in a file."""
-    path: str
+    """Represents a change to a file."""
+    path: Path
     change_type: ChangeType
-    baseline_record: Optional[FileRecord] = None
-    current_record: Optional[FileRecord] = None
-    changed_hashes: List[HashAlgorithm] = field(default_factory=list)
+    old_record: Optional[FileRecord] = None
+    new_record: Optional[FileRecord] = None
+    detected_at: datetime = field(default_factory=datetime.now)
     
-    @property
-    def description(self) -> str:
-        """Generate a human-readable description of the change."""
-        if self.change_type == ChangeType.ADDED:
-            return f"New file: {self.path}"
-        elif self.change_type == ChangeType.DELETED:
-            return f"Deleted file: {self.path}"
-        elif self.change_type == ChangeType.MODIFIED:
-            algos = ', '.join(a.value for a in self.changed_hashes)
-            return f"Modified file: {self.path} (hash changes: {algos})"
-        elif self.change_type == ChangeType.PERMISSION_CHANGED:
-            old_perm = self.baseline_record.permissions if self.baseline_record else '???'
-            new_perm = self.current_record.permissions if self.current_record else '???'
-            return f"Permission changed: {self.path} ({old_perm} -> {new_perm})"
-        return f"Unknown change: {self.path}"
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary."""
+        return {
+            "path": str(self.path),
+            "change_type": self.change_type.value,
+            "old_record": self.old_record.to_dict() if self.old_record else None,
+            "new_record": self.new_record.to_dict() if self.new_record else None,
+            "detected_at": self.detected_at.isoformat()
+        }
 
 
 @dataclass
-class DeltaReport:
-    """Report of changes between two snapshots or a snapshot and current state."""
-    baseline_snapshot: str
-    comparison_time: datetime
-    changes: List[FileChange]
-    files_checked: int
+class VerificationResult:
+    """Result of file verification."""
+    path: Path
+    status: VerificationStatus
+    expected_hash: str
+    actual_hash: Optional[str]
+    algorithm: HashAlgorithm
+    message: str = ""
+    verified_at: datetime = field(default_factory=datetime.now)
     
     @property
-    def has_changes(self) -> bool:
-        """Return True if any changes were detected."""
-        return len(self.changes) > 0
+    def is_valid(self) -> bool:
+        """Check if verification passed."""
+        return self.status == VerificationStatus.VALID
     
-    @property
-    def added_count(self) -> int:
-        """Return count of added files."""
-        return sum(1 for c in self.changes if c.change_type == ChangeType.ADDED)
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary."""
+        return {
+            "path": str(self.path),
+            "status": self.status.value,
+            "expected_hash": self.expected_hash,
+            "actual_hash": self.actual_hash,
+            "algorithm": self.algorithm.value,
+            "message": self.message,
+            "verified_at": self.verified_at.isoformat()
+        }
+
+
+@dataclass
+class Alert:
+    """Alert notification."""
+    id: str
+    level: AlertLevel
+    message: str
+    source: str
+    changes: List[FileChange] = field(default_factory=list)
+    timestamp: datetime = field(default_factory=datetime.now)
+    acknowledged: bool = False
+    metadata: Dict[str, Any] = field(default_factory=dict)
     
-    @property
-    def modified_count(self) -> int:
-        """Return count of modified files."""
-        return sum(1 for c in self.changes if c.change_type == ChangeType.MODIFIED)
-    
-    @property
-    def deleted_count(self) -> int:
-        """Return count of deleted files."""
-        return sum(1 for c in self.changes if c.change_type == ChangeType.DELETED)
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary."""
+        return {
+            "id": self.id,
+            "level": self.level.value,
+            "message": self.message,
+            "source": self.source,
+            "changes": [c.to_dict() for c in self.changes],
+            "timestamp": self.timestamp.isoformat(),
+            "acknowledged": self.acknowledged,
+            "metadata": self.metadata
+        }
+
+
+@dataclass
+class MonitoringConfig:
+    """Configuration for file monitoring."""
+    paths: List[Path]
+    algorithms: List[HashAlgorithm] = field(default_factory=lambda: [HashAlgorithm.SHA256])
+    recursive: bool = True
+    include_patterns: List[str] = field(default_factory=list)
+    exclude_patterns: List[str] = field(default_factory=list)
+    check_interval: int = 60  # seconds
+    alert_threshold: int = 10  # number of changes before alerting
+    enabled: bool = True
