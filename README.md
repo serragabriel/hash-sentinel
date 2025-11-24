@@ -4,4 +4,4 @@ A Python library for detecting and alerting on file integrity changes using cryp
 
 ## Updates
 
-Commit 17
+Commit 19
